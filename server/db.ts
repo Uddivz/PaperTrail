@@ -43,6 +43,7 @@ export function openStore(filename: string, today: string) {
   `);
 
   function transaction<T>(work: () => T): T {
+    // Reserve the write lock before reading the current order version.
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = work();
@@ -54,6 +55,7 @@ export function openStore(filename: string, today: string) {
     }
   }
 
+  // Seed by unique reference so restarting the app preserves existing edits.
   transaction(() => {
     const insert = db.prepare(`
       INSERT INTO orders (reference, customerName, email, service, receivedOn, stage, stageSince, neededBy, heldFrom, holdReason)
@@ -88,6 +90,7 @@ export function openStore(filename: string, today: string) {
       return { order, history };
     },
     change(reference: string, change: Change) {
+      // The stage update and its audit entry must succeed or roll back together.
       return transaction(() => {
         const previous = getOrder(reference);
         if (previous.version !== change.expectedVersion) {
@@ -103,6 +106,7 @@ export function openStore(filename: string, today: string) {
       });
     },
     lookup(reference: string, email: string): CustomerStatus | undefined {
+      // Select only the fields a customer is allowed to see.
       return db.prepare(`SELECT reference, service, stage, stageSince FROM orders WHERE reference = ? AND email = ?`)
         .get(reference.trim().toUpperCase(), normalizeEmail(email)) as CustomerStatus | undefined;
     },

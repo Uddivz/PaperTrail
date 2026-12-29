@@ -11,11 +11,13 @@ export class OrderError extends Error {
 }
 
 export function addWorkingDays(start: string, days: number): string {
+  // UTC keeps date-only calculations stable across machine time zones and DST.
   const date = new Date(`${start}T00:00:00Z`);
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== start) {
     throw new Error(`Invalid calendar date: ${start}`);
   }
   while (days > 0) {
+    // Advance before counting so the receipt date is always day zero.
     date.setUTCDate(date.getUTCDate() + 1);
     const weekday = date.getUTCDay();
     if (weekday !== 0 && weekday !== 6) days--;
@@ -63,6 +65,7 @@ export function parseChange(body: unknown): Change {
 export function transition(order: SeedOrder, change: Change): Pick<SeedOrder, 'stage' | 'heldFrom' | 'holdReason'> {
   if (order.stage === 'DELIVERED') throw new OrderError(409, 'Delivered orders cannot be changed.');
   if (order.stage === 'ON_HOLD') {
+    // A hold is a pause over a workflow stage. Resume restores that exact stage.
     if (change.action !== 'resume') throw new OrderError(409, 'Resume this order before making another change.');
     if (!order.heldFrom) throw new OrderError(409, 'This order is missing its previous stage.');
     return { stage: order.heldFrom, heldFrom: null, holdReason: null };
@@ -73,14 +76,15 @@ export function transition(order: SeedOrder, change: Change): Pick<SeedOrder, 's
 }
 
 export function prioritize(orders: Order[]): PriorityOrder[] {
+  // Use the earlier actionable deadline and break ties by time in the current stage.
   return orders
     .filter(({ stage }) => stage !== 'DELIVERED' && stage !== 'ON_HOLD')
     .map((order) => {
-      const isCustomerDeadline = order.neededBy !== null && order.neededBy < order.dueOn;
+      const customerDeadline = order.neededBy && order.neededBy < order.dueOn ? order.neededBy : null;
       return {
         reference: order.reference,
-        deadline: isCustomerDeadline ? order.neededBy! : order.dueOn,
-        source: isCustomerDeadline ? 'customer' as const : 'service' as const,
+        deadline: customerDeadline ?? order.dueOn,
+        source: customerDeadline ? 'customer' as const : 'service' as const,
         stageSince: order.stageSince,
       };
     })
