@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import { createApi } from '../server/api.ts';
-import { TODAY } from '../server/config.ts';
 import { openStore } from '../server/db.ts';
 import { addWorkingDays, prioritize, urgencyFor } from '../server/rules.ts';
+
+const TODAY = '2027-01-11'; // Keep test expectations independent of the local demo date override.
 
 test('working days start after receipt and cross weekends and year boundaries', () => {
   assert.equal(addWorkingDays('2026-12-24', 10), '2027-01-07');
